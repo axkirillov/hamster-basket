@@ -2,11 +2,8 @@
 	<div class="w-full">
 		<div class="flex items-center justify-center mb-4 relative">
 			<div class="logos flex-grow flex justify-center">
-				<a href="" class="logo mr-2">
-					<img src="/hamster.svg">
-				</a>
 				<a href="" class="logo">
-					<img src="/basket.png">
+					<img src="/logo.svg" alt="Hamster in basket">
 				</a>
 			</div>
 			<!-- Labels menu button -->

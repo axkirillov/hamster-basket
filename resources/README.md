@@ -7,4 +7,5 @@
   `icon-foreground.svg` (transparent adaptive foreground layer). The basket handle sits
   behind the original hamster SVG, the hamster sits in the basket, and the rim/body sit in
   front so the lower body is hidden. All are SVG sources and were rasterised to the
-  Android mipmaps, splash screens and favicon from these files.
+  Android mipmaps, splash screens and favicon from these files. The in-app header logo is
+  `public/logo.svg`, using the same composition without the rounded badge background.
