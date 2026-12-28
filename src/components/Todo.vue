@@ -1,5 +1,6 @@
 <template>
 	<li
+		ref="itemRef"
 		class="
 			w-full 
 			block 
@@ -72,7 +73,9 @@
 			ref="labelPickerRef"
 			@click.stop
 			@contextmenu.stop
-			class="absolute right-0 top-full mt-1 w-48 bg-white rounded-md shadow-lg ring-1 ring-black ring-opacity-5 z-50 py-1"
+			:class="pickerAbove ? 'bottom-full mb-1' : 'top-full mt-1'"
+			:style="pickerMaxHeight != null ? { maxHeight: pickerMaxHeight + 'px' } : undefined"
+			class="absolute right-0 w-48 bg-white rounded-md shadow-lg ring-1 ring-black ring-opacity-5 z-50 py-1 overflow-y-auto"
 		>
 			<div class="px-3 py-2 text-xs font-semibold text-gray-500 uppercase tracking-wider">
 				Assign Labels
@@ -102,7 +105,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType, ref, computed, onMounted } from 'vue'
+import { defineComponent, type PropType, ref, computed, onMounted, nextTick } from 'vue'
 import { updateTaskCompletion, deleteTodo } from '@/vuetils/useTodo'
 import { allTodos } from '@/vuetils/useTodo'
 import { allLabels, fetchLabels, addLabelToTodo, removeLabelFromTodo, getTodoLabels, hasLabel } from '@/vuetils/useLabels'
@@ -122,6 +125,9 @@ export default defineComponent({
 	setup(props) {
 		const showLabelPicker = ref(false)
 		const labelPickerRef = ref<HTMLElement | null>(null)
+		const itemRef = ref<HTMLElement | null>(null)
+		const pickerAbove = ref(false)
+		const pickerMaxHeight = ref<number | null>(null)
 		let openedAt = 0
 
 		onMounted(async () => {
@@ -151,6 +157,24 @@ export default defineComponent({
 			}
 		}
 
+		async function positionLabelPicker() {
+			await nextTick()
+			const item = itemRef.value
+			const picker = labelPickerRef.value
+			if (!item || !picker) return
+
+			const gap = 8
+			const rect = item.getBoundingClientRect()
+			const pickerHeight = picker.scrollHeight
+			const spaceBelow = window.innerHeight - rect.bottom - gap
+			const spaceAbove = rect.top - gap
+			const openAbove = spaceBelow < pickerHeight && spaceAbove > spaceBelow
+
+			pickerAbove.value = openAbove
+			const available = openAbove ? spaceAbove : spaceBelow
+			pickerMaxHeight.value = available >= pickerHeight ? null : Math.max(120, available)
+		}
+
 		function openLabelPicker() {
 			if (showLabelPicker.value) {
 				closeLabelPicker()
@@ -160,6 +184,7 @@ export default defineComponent({
 			openedAt = Date.now()
 			// Use pointerdown for outside-click detection (avoids synthetic click events after right-click/touchend)
 			document.addEventListener('pointerdown', outsidePointerHandler)
+			positionLabelPicker()
 		}
 
 		async function toggleLabel(label: Label) {
@@ -182,6 +207,9 @@ export default defineComponent({
 			clearTodo,
 			showLabelPicker,
 			labelPickerRef,
+			itemRef,
+			pickerAbove,
+			pickerMaxHeight,
 			openLabelPicker,
 			closeLabelPicker,
 			toggleLabel,
