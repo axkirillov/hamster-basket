@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+  <clipPath id="bodyClip"><path d="M 37.5 280 L 37.5 311 C 37.5 323 40 338 43 350 C 48.5 378 52.5 400 62.5 420 C 71 441 79.5 463 95.5 480 C 112 496 123 504 140 504.2 L 362 504.2 C 379 504 390 496 406.5 480 C 422.5 463 431 441 439.5 420 C 449.5 400 453.5 378 459 350 C 462 338 464.5 323 464.5 311 L 464.5 280 Z"/></clipPath>
+  <clipPath id="rimShadeClip"><rect x="445" y="220" width="67" height="90"/></clipPath>
+</defs>
+<g id="handle">
+  <path d="M 63.9 246.3 A 190 190 0 1 1 438.1 246.3" fill="none" stroke="#000000" stroke-width="46.8"/>
+  <path d="M 63.9 246.3 A 190 190 0 1 1 438.1 246.3" fill="none" stroke="#C97E4B" stroke-width="16"/>
+</g>
+<g id="front">
+  <path d="M 37.5 280 L 37.5 311 C 37.5 323 40 338 43 350 C 48.5 378 52.5 400 62.5 420 C 71 441 79.5 463 95.5 480 C 112 496 123 504 140 504.2 L 362 504.2 C 379 504 390 496 406.5 480 C 422.5 463 431 441 439.5 420 C 449.5 400 453.5 378 459 350 C 462 338 464.5 323 464.5 311 L 464.5 280 Z" fill="#DD9666"/>
+  <g clip-path="url(#bodyClip)">
+    <path d="M 408 280 C 408 312 406 332 401 352 C 396 372 392 390 388 410 C 386 428 385 442 378 454 C 366 472 344 488 329 501 L 329 512 L 512 512 L 512 280 Z" fill="#C97E4B"/>
+    <g fill="none" stroke="#000000" stroke-width="15" stroke-linecap="round">
+      <path d="M 115 316 L 130.5 500"/><path d="M 183 316 L 190.8 500"/><path d="M 251 316 L 251 500"/><path d="M 319 316 L 311.2 500"/><path d="M 387 316 L 371.5 500"/>
+      <path d="M 20 333 Q 251 346 482 333"/><path d="M 20 390.5 Q 251 403.5 482 390.5"/><path d="M 20 450.5 Q 251 460 482 450.5"/>
+    </g>
+  </g>
+  <path d="M 37.5 311 C 37.5 323 40 338 43 350 C 48.5 378 52.5 400 62.5 420 C 71 441 79.5 463 95.5 480 C 112 496 123 504 140 504.2 L 362 504.2 C 379 504 390 496 406.5 480 C 422.5 463 431 441 439.5 420 C 449.5 400 453.5 378 459 350 C 462 338 464.5 323 464.5 311" fill="none" stroke="#000000" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 30 259.5 Q 255.5 273.5 481 259.5" fill="none" stroke="#000000" stroke-width="58" stroke-linecap="round"/>
+  <path d="M 30 259.5 Q 255.5 273.5 481 259.5" fill="none" stroke="#FF8C51" stroke-width="28" stroke-linecap="round"/>
+  <g clip-path="url(#rimShadeClip)">
+    <path d="M 30 259.5 Q 255.5 273.5 481 259.5" fill="none" stroke="#F26E3B" stroke-width="28" stroke-linecap="round"/>
+  </g>
+</g>
+</svg>
