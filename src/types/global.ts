@@ -32,3 +32,10 @@ declare interface TodoLabel {
   todo_id: number
   label_id: number
 }
+
+declare interface Window {
+  HamsterBasket?: {
+    version(): string
+    checkForUpdates(): void
+  }
+}
