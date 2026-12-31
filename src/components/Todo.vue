@@ -107,7 +107,6 @@
 <script lang="ts">
 import { defineComponent, type PropType, ref, computed, onMounted, nextTick } from 'vue'
 import { updateTaskCompletion, deleteTodo } from '@/vuetils/useTodo'
-import { allTodos } from '@/vuetils/useTodo'
 import { allLabels, fetchLabels, addLabelToTodo, removeLabelFromTodo, getTodoLabels, hasLabel } from '@/vuetils/useLabels'
 import Checkbox from '@/components/Checkbox.vue'
 
@@ -139,9 +138,7 @@ export default defineComponent({
 		// Removes todo from supbase and also from app state
 		function clearTodo() {
 			showLabelPicker.value = false
-			deleteTodo(props.todo).then(() => {
-				allTodos.value = allTodos.value.filter(todo => todo.id != props.todo.id)
-			})
+			void deleteTodo(props.todo)
 		}
 
 		function closeLabelPicker() {

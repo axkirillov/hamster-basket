@@ -17,6 +17,19 @@
 		</div>
 		<h1 class="m-2 font-semibold text-2xl text-center whitespace-pre-wrap break-all w-full overflow-wrap-anywhere">Hamster's Basket 2.0</h1>
 
+		<!-- Offline / pending sync indicator -->
+		<div v-if="syncStatus" class="flex justify-center mb-2">
+			<button
+				type="button"
+				@click="retrySync"
+				:class="syncStatusClass"
+				class="text-xs px-3 py-1 rounded-full transition duration-200"
+				title="Tap to sync now"
+			>
+				{{ syncStatus }}
+			</button>
+		</div>
+
 		<!-- Label Menu Overlay -->
 		<div
 			v-if="showLabelMenu"
@@ -279,20 +292,27 @@
 import { defineComponent, ref, onMounted, computed } from 'vue'
 import Todo from '@/components/Todo.vue'
 import { supabase } from '@/lib/supabase'
-import { allTodos, allLists, fetchTodos, fetchLists, addTodo, addList, currentList, deleteList } from '@/vuetils/useTodo'
-import { allLabels, fetchLabels, fetchTodoLabels, addLabel, deleteLabel } from '@/vuetils/useLabels'
+import { allTodos, allLists, addTodo, addList, currentList, deleteList } from '@/vuetils/useTodo'
+import { allLabels, addLabel, deleteLabel } from '@/vuetils/useLabels'
 import { userSession } from '@/vuetils/useAuth'
+import { syncNow } from '@/vuetils/useSync'
+import { isOnline, isReachable, pendingCount, syncing } from '@/lib/offline'
 
 // Ensure existing todos are migrated to the default list
 async function migrateExistingTodos(defaultListId: number) {
-  const existingTodos = await supabase.from('todos').select('*').is('list_id', null)
-  
-  if (existingTodos.data && existingTodos.data.length > 0) {
-    const updatePromises = existingTodos.data.map(todo => 
-      supabase.from('todos').update({ list_id: defaultListId }).eq('id', todo.id)
-    )
-    
-    await Promise.all(updatePromises)
+  if (!isOnline.value || pendingCount.value > 0) return
+  try {
+    const existingTodos = await supabase.from('todos').select('*').is('list_id', null)
+
+    if (existingTodos.data && existingTodos.data.length > 0) {
+      const updatePromises = existingTodos.data.map(todo =>
+        supabase.from('todos').update({ list_id: defaultListId }).eq('id', todo.id)
+      )
+
+      await Promise.all(updatePromises)
+    }
+  } catch (err) {
+    console.error('Failed to migrate todos to default list', err)
   }
 }
 
@@ -307,18 +327,14 @@ export default defineComponent({
 		const listName = ref('')
 
 		onMounted(async () => {
-			await fetchLists()
-			if (currentList.value && currentList.value.id) {
-				await fetchTodos(currentList.value.id)
-				
-				// Migrate existing todos to the default list if needed
-				if (currentList.value.name === 'Default List') {
-					await migrateExistingTodos(currentList.value.id)
-					await fetchTodos(currentList.value.id)
-				}
+			// Flush any queued offline changes, then refresh from the server.
+			// Cached data is already on screen from initSync().
+			await syncNow()
+
+			// Migrate existing todos to the default list if needed
+			if (currentList.value && currentList.value.id && currentList.value.name === 'Default List') {
+				await migrateExistingTodos(currentList.value.id)
 			}
-			await fetchLabels()
-			await fetchTodoLabels()
 		})
 
 		async function createList() {
@@ -339,13 +355,11 @@ export default defineComponent({
 
 			if (newList) {
 				listName.value = ''
-				await fetchLists()
 			}
 		}
 
 		function selectList(list: TodoList) {
 			currentList.value = list
-			fetchTodos(list.id)
 		}
 
 		/**
@@ -370,12 +384,10 @@ export default defineComponent({
 				  list_id: currentList.value?.id ?? undefined 
 				})
 
-				// If there was no response, don't do anything.
+				// addTodo has already added the todo optimistically.
 				if (!todo) {
 					return
 				}
-				// Otherwise, push the response into allTodos.
-				allTodos.value.push(todo)
 
 				// Reset input field.
 				task.value = ''
@@ -392,10 +404,7 @@ export default defineComponent({
 			const confirmDelete = confirm(`Are you sure you want to delete the list "${list.name}"? All todos in this list will be permanently deleted.`)
 			
 			if (confirmDelete) {
-				const success = await deleteList(list)
-				if (success) {
-					await fetchLists()
-				}
+				await deleteList(list)
 			}
 		}
 
@@ -529,9 +538,38 @@ export default defineComponent({
 			}
 		}
 
+		const syncStatus = computed(() => {
+			const pending = pendingCount.value
+			const offline = !isOnline.value || !isReachable.value
+			if (syncing.value) return 'Syncing…'
+			if (pending > 0 && offline) {
+				return `Offline · ${pending} change${pending === 1 ? '' : 's'} waiting to sync`
+			}
+			if (pending > 0) {
+				return `${pending} change${pending === 1 ? '' : 's'} pending — tap to retry`
+			}
+			if (offline) return 'Offline — showing saved data'
+			return ''
+		})
+
+		const syncStatusClass = computed(() => {
+			const pending = pendingCount.value
+			const offline = !isOnline.value || !isReachable.value
+			if (syncing.value) return 'bg-gray-200 text-gray-600'
+			if (offline || pending > 0) return 'bg-amber-100 text-amber-800'
+			return 'bg-gray-100 text-gray-500'
+		})
+
+		function retrySync() {
+			void syncNow()
+		}
+
 		return {
 			task,
 			listName,
+			syncStatus,
+			syncStatusClass,
+			retrySync,
 			allTodos,
 			filteredTodos,
 			allLists,

@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { supabase } from './lib/supabase'
 import { userSession } from '@/vuetils/useAuth'
+import { initSync, resetSync } from '@/vuetils/useSync'
 import './assets/tailwind.css'
 import './assets/main.css'
 /* import the fontawesome core */
@@ -25,5 +26,11 @@ createApp(App)
  */
 supabase.auth.onAuthStateChange((event: any, session: any): void => {
 	console.log('onAuthStateChange', event, session)
+	if (session?.user?.id) {
+		// Hydrate cached data before the list screen renders.
+		initSync(session.user.id)
+	} else {
+		resetSync()
+	}
 	userSession.value = session
 })

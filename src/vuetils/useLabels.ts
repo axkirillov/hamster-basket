@@ -1,6 +1,15 @@
 import { supabase } from '@/lib/supabase'
 import { ref } from 'vue'
-import { userSession } from '@/vuetils/useAuth'
+import {
+  enqueue,
+  isNetworkError,
+  isOnline,
+  nextTempId,
+  noteRequestError,
+  noteRequestSuccess,
+  pendingCount,
+  requestRefresh,
+} from '@/lib/offline'
 
 const allLabels = ref<Label[]>([])
 // Maps todo_id -> array of label ids
@@ -11,69 +20,70 @@ const todoLabelMap = ref<Record<number, number[]>>({})
  */
 async function fetchLabels() {
   try {
-    const { data: labels, error } = await supabase
-      .from('labels')
-      .select('*')
-      .order('name')
+    if (!isOnline.value || pendingCount.value > 0) return
+
+    const { data: labels, error } = await supabase.from('labels').select('*').order('name')
 
     if (error) {
+      noteRequestError(error)
       console.error('Error fetching labels', error)
       return
     }
+    if (pendingCount.value > 0) return
+    noteRequestSuccess()
 
     allLabels.value = labels ?? []
   } catch (err) {
-    console.error('Unknown error fetching labels', err)
+    if (!isNetworkError(err)) {
+      console.error('Unknown error fetching labels', err)
+    }
+    noteRequestError(err)
   }
 }
 
 /**
- * Create a new label
+ * Create a new label optimistically and queue the server insert.
  */
 async function addLabel(label: Omit<Label, 'id' | 'created_at'>): Promise<Label | null> {
-  try {
-    const { data, error } = await supabase
-      .from('labels')
-      .insert(label)
-      .select()
-      .single()
-
-    if (error) {
-      alert(error.message)
-      console.error('Error inserting label', error)
-      return null
-    }
-
-    allLabels.value.push(data)
-    return data
-  } catch (err) {
-    console.error('Unknown error inserting label', err)
-    return null
+  const tempId = nextTempId()
+  const optimistic: Label = {
+    ...label,
+    id: tempId,
+    created_at: new Date().toISOString(),
   }
+  allLabels.value.push(optimistic)
+  enqueue({
+    type: 'add_label',
+    tempId,
+    payload: {
+      user_id: label.user_id,
+      name: label.name,
+      color: label.color,
+    },
+  })
+  return optimistic
 }
 
 /**
- * Delete a label
+ * Delete a label locally right away and queue the server delete.
  */
 async function deleteLabel(label: Label): Promise<boolean> {
   try {
-    const { error } = await supabase
-      .from('labels')
-      .delete()
-      .eq('id', label.id)
+    if (label.id == null) return false
+    const labelId = label.id
 
-    if (error) {
-      alert(error.message)
-      console.error('Error deleting label', error)
-      return false
-    }
-
-    allLabels.value = allLabels.value.filter(l => l.id !== label.id)
-    // Remove from todoLabelMap
-    Object.keys(todoLabelMap.value).forEach(todoIdStr => {
+    allLabels.value = allLabels.value.filter((l) => l.id !== labelId)
+    Object.keys(todoLabelMap.value).forEach((todoIdStr) => {
       const todoId = Number(todoIdStr)
-      todoLabelMap.value[todoId] = todoLabelMap.value[todoId].filter(lid => lid !== label.id)
+      const remaining = todoLabelMap.value[todoId].filter((lid) => lid !== labelId)
+      if (remaining.length === 0) {
+        delete todoLabelMap.value[todoId]
+      } else {
+        todoLabelMap.value[todoId] = remaining
+      }
     })
+
+    enqueue({ type: 'delete_label', labelId })
     return true
   } catch (err) {
     console.error('Unknown error deleting label', err)
@@ -82,18 +92,21 @@ async function deleteLabel(label: Label): Promise<boolean> {
 }
 
 /**
- * Fetch all todo-label assignments (for all todos of current user)
+ * Fetch all todo-label assignments
  */
 async function fetchTodoLabels() {
   try {
-    const { data, error } = await supabase
-      .from('todo_labels')
-      .select('*')
+    if (!isOnline.value || pendingCount.value > 0) return
+
+    const { data, error } = await supabase.from('todo_labels').select('*')
 
     if (error) {
+      noteRequestError(error)
       console.error('Error fetching todo labels', error)
       return
     }
+    if (pendingCount.value > 0) return
+    noteRequestSuccess()
 
     const map: Record<number, number[]> = {}
     ;(data ?? []).forEach((tl: TodoLabel) => {
@@ -102,58 +115,49 @@ async function fetchTodoLabels() {
     })
     todoLabelMap.value = map
   } catch (err) {
-    console.error('Unknown error fetching todo labels', err)
+    if (!isNetworkError(err)) {
+      console.error('Unknown error fetching todo labels', err)
+    }
+    noteRequestError(err)
   }
 }
 
 /**
- * Assign a label to a todo
+ * Assign a label to a todo optimistically and queue the insert.
  */
 async function addLabelToTodo(todoId: number, labelId: number): Promise<boolean> {
-  try {
-    const { error } = await supabase
-      .from('todo_labels')
-      .insert({ todo_id: todoId, label_id: labelId })
-
-    if (error) {
-      console.error('Error adding label to todo', error)
-      return false
-    }
-
-    if (!todoLabelMap.value[todoId]) {
-      todoLabelMap.value[todoId] = []
-    }
-    todoLabelMap.value[todoId].push(labelId)
-    return true
-  } catch (err) {
-    console.error('Unknown error adding label to todo', err)
-    return false
+  if (!todoLabelMap.value[todoId]) {
+    todoLabelMap.value[todoId] = []
   }
+  if (!todoLabelMap.value[todoId].includes(labelId)) {
+    todoLabelMap.value[todoId].push(labelId)
+  }
+  enqueue({ type: 'add_todo_label', todoId, labelId })
+  return true
 }
 
 /**
- * Remove a label from a todo
+ * Remove a label from a todo optimistically and queue the delete.
  */
 async function removeLabelFromTodo(todoId: number, labelId: number): Promise<boolean> {
-  try {
-    const { error } = await supabase
-      .from('todo_labels')
-      .delete()
-      .eq('todo_id', todoId)
-      .eq('label_id', labelId)
-
-    if (error) {
-      console.error('Error removing label from todo', error)
-      return false
+  if (todoLabelMap.value[todoId]) {
+    const remaining = todoLabelMap.value[todoId].filter((lid) => lid !== labelId)
+    if (remaining.length === 0) {
+      delete todoLabelMap.value[todoId]
+    } else {
+      todoLabelMap.value[todoId] = remaining
     }
+  }
+  enqueue({ type: 'delete_todo_label', todoId, labelId })
+  return true
+}
 
-    if (todoLabelMap.value[todoId]) {
-      todoLabelMap.value[todoId] = todoLabelMap.value[todoId].filter(lid => lid !== labelId)
-    }
-    return true
-  } catch (err) {
-    console.error('Unknown error removing label from todo', err)
-    return false
+/**
+ * Remove all in-memory label assignments for a todo (used when a todo is deleted).
+ */
+function removeTodoLabelsFromMap(todoId: number) {
+  if (todoLabelMap.value[todoId]) {
+    delete todoLabelMap.value[todoId]
   }
 }
 
@@ -162,7 +166,7 @@ async function removeLabelFromTodo(todoId: number, labelId: number): Promise<boo
  */
 function getTodoLabels(todoId: number): Label[] {
   const labelIds = todoLabelMap.value[todoId] ?? []
-  return allLabels.value.filter(l => labelIds.includes(l.id!))
+  return allLabels.value.filter((l) => labelIds.includes(l.id!))
 }
 
 /**
@@ -177,11 +181,11 @@ const labelChannel = supabase
   .channel('label-changes')
   .on('postgres_changes', { event: '*', schema: 'public', table: 'labels' }, () => {
     console.log('Labels changed, refreshing...')
-    fetchLabels()
+    requestRefresh()
   })
   .on('postgres_changes', { event: '*', schema: 'public', table: 'todo_labels' }, () => {
     console.log('Todo labels changed, refreshing...')
-    fetchTodoLabels()
+    requestRefresh()
   })
   .subscribe()
 
@@ -194,6 +198,7 @@ export {
   fetchTodoLabels,
   addLabelToTodo,
   removeLabelFromTodo,
+  removeTodoLabelsFromMap,
   getTodoLabels,
   hasLabel,
 }
