@@ -45,6 +45,13 @@ public final class Updater {
       "https://github.com/axkirillov/hamster-basket/releases/latest";
   private static final String RELEASE_PAGE =
       "https://github.com/axkirillov/hamster-basket/releases";
+  /**
+   * Our own fast mirror on blog.axkirillov.com/hamster/ (served by the VPS Caddy). GitHub release
+   * assets are slow or flaky on some mobile networks; if a version has not been mirrored yet the
+   * downloader falls back to the GitHub asset URL.
+   */
+  private static final String MIRROR_PREFIX =
+      "https://blog.axkirillov.com/hamster/hamster-basket-";
 
   private static final long CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000;
   private static final int CHECK_TIMEOUT_MS = 15000;
@@ -210,28 +217,48 @@ public final class Updater {
               public void run() {
                 final File target = new File(directory(activity), release.fileName());
                 String failure = null;
-                // Mobile networks drop long downloads ("Software caused connection abort").
-                // Retry and resume from the bytes already on disk with an HTTP Range request.
-                for (int attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
+                // Prefer the self-hosted mirror; fall back to the GitHub asset if it is missing.
+                String[] candidates =
+                    new String[] {MIRROR_PREFIX + release.version + ".apk", release.apkUrl};
+                download:
+                for (int candidate = 0; candidate < candidates.length; candidate += 1) {
                   if (cancelled.get()) break;
-                  try {
-                    downloadInto(target, release.apkUrl, release.apkSize, cancelled);
-                    if (cancelled.get()) break;
-                    failure = null;
-                    break;
-                  } catch (IOException failed) {
-                    failure = failed.getMessage();
-                    if (target.isFile() && release.apkSize > 0 && target.length() > release.apkSize) {
-                      // Stale or corrupt partial file; start over on the next attempt.
-                      //noinspection ResultOfMethodCallIgnored
-                      target.delete();
-                    }
-                    if (attempt < DOWNLOAD_ATTEMPTS && !cancelled.get()) {
-                      try {
-                        Thread.sleep(1000L * attempt);
-                      } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        break;
+                  if (candidate > 0 && target.isFile()) {
+                    // Do not resume bytes from a different response.
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                  }
+                  // Mobile networks drop long downloads ("Software caused connection abort").
+                  // Retry and resume from the bytes already on disk with an HTTP Range request.
+                  for (int attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
+                    if (cancelled.get()) break download;
+                    try {
+                      downloadInto(target, candidates[candidate], release.apkSize, cancelled);
+                      if (cancelled.get()) break download;
+                      failure = null;
+                      break download;
+                    } catch (IOException failed) {
+                      failure = failed.getMessage();
+                      if (target.isFile() && release.apkSize > 0 && target.length() > release.apkSize) {
+                        // Stale or corrupt partial file; start over on the next attempt.
+                        //noinspection ResultOfMethodCallIgnored
+                        target.delete();
+                      }
+                      // 4xx other than timeout/rate-limit will not get better by retrying; try
+                      // the next candidate URL instead.
+                      boolean permanent =
+                          failure != null
+                              && failure.startsWith("HTTP 4")
+                              && !failure.startsWith("HTTP 408")
+                              && !failure.startsWith("HTTP 429");
+                      if (permanent) break;
+                      if (attempt < DOWNLOAD_ATTEMPTS && !cancelled.get()) {
+                        try {
+                          Thread.sleep(1000L * attempt);
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                          break download;
+                        }
                       }
                     }
                   }
