@@ -23,6 +23,9 @@ import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -46,6 +49,7 @@ public final class Updater {
   private static final long CHECK_INTERVAL_MS = 24L * 60 * 60 * 1000;
   private static final int CHECK_TIMEOUT_MS = 15000;
   private static final int DOWNLOAD_TIMEOUT_MS = 60000;
+  private static final int DOWNLOAD_ATTEMPTS = 5;
 
   private Updater() {}
 
@@ -206,29 +210,31 @@ public final class Updater {
               public void run() {
                 final File target = new File(directory(activity), release.fileName());
                 String failure = null;
-                try {
-                  byte[] apk =
-                      Http.get(
-                              release.apkUrl,
-                              Http.headers("User-Agent", "HamsterBasket", "Accept", "application/octet-stream"),
-                              DOWNLOAD_TIMEOUT_MS)
-                          .body;
-                  // The API told us how big the asset is; a short answer is a broken answer.
-                  if (release.apkSize > 0 && apk.length != release.apkSize) {
-                    throw new IOException(
-                        "incomplete download (" + apk.length + " of " + release.apkSize + " bytes)");
-                  }
-                  if (!cancelled.get()) {
-                    target.getParentFile().mkdirs();
-                    FileOutputStream out = new FileOutputStream(target);
-                    try {
-                      out.write(apk);
-                    } finally {
-                      out.close();
+                // Mobile networks drop long downloads ("Software caused connection abort").
+                // Retry and resume from the bytes already on disk with an HTTP Range request.
+                for (int attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
+                  if (cancelled.get()) break;
+                  try {
+                    downloadInto(target, release.apkUrl, release.apkSize, cancelled);
+                    if (cancelled.get()) break;
+                    failure = null;
+                    break;
+                  } catch (IOException failed) {
+                    failure = failed.getMessage();
+                    if (target.isFile() && release.apkSize > 0 && target.length() > release.apkSize) {
+                      // Stale or corrupt partial file; start over on the next attempt.
+                      //noinspection ResultOfMethodCallIgnored
+                      target.delete();
+                    }
+                    if (attempt < DOWNLOAD_ATTEMPTS && !cancelled.get()) {
+                      try {
+                        Thread.sleep(1000L * attempt);
+                      } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                      }
                     }
                   }
-                } catch (IOException failed) {
-                  failure = failed.getMessage();
                 }
                 final String problem = failure;
                 activity.runOnUiThread(
@@ -249,6 +255,70 @@ public final class Updater {
             },
             "hamster-basket-update-download")
         .start();
+  }
+
+  /**
+   * Stream one attempt into {@code target}, resuming a partial file with a Range request. Throws
+   * on a dropped connection so the caller can retry.
+   */
+  private static void downloadInto(File target, String url, long expectedSize, AtomicBoolean cancelled)
+      throws IOException {
+    long existing = target.isFile() ? target.length() : 0;
+    if (expectedSize > 0 && existing == expectedSize) return;
+
+    HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+    connection.setInstanceFollowRedirects(true);
+    connection.setConnectTimeout(CHECK_TIMEOUT_MS);
+    connection.setReadTimeout(DOWNLOAD_TIMEOUT_MS);
+    connection.setRequestProperty("User-Agent", "HamsterBasket");
+    connection.setRequestProperty("Accept", "application/octet-stream");
+    if (existing > 0) {
+      connection.setRequestProperty("Range", "bytes=" + existing + "-");
+    }
+
+    int status;
+    InputStream in = null;
+    try {
+      status = connection.getResponseCode();
+      boolean resume = status == HttpURLConnection.HTTP_PARTIAL && existing > 0;
+      if (status != HttpURLConnection.HTTP_OK && status != HttpURLConnection.HTTP_PARTIAL) {
+        if (status == 416) {
+          // Server cannot resume this file; discard it so the next attempt starts clean.
+          //noinspection ResultOfMethodCallIgnored
+          target.delete();
+        }
+        throw new IOException("HTTP " + status);
+      }
+
+      target.getParentFile().mkdirs();
+      in = connection.getInputStream();
+      FileOutputStream out = new FileOutputStream(target, resume);
+      try {
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+          if (cancelled.get()) return;
+          out.write(buffer, 0, read);
+        }
+      } finally {
+        out.close();
+      }
+    } finally {
+      if (in != null) {
+        try {
+          in.close();
+        } catch (IOException ignored) {
+          // Nothing useful to do; the body has already been read or abandoned.
+        }
+      }
+      connection.disconnect();
+    }
+
+    // The API told us how big the asset is; a short answer is a broken answer.
+    long length = target.length();
+    if (expectedSize > 0 && length != expectedSize) {
+      throw new IOException("incomplete download (" + length + " of " + expectedSize + " bytes)");
+    }
   }
 
   /** {@code setView} gives the view no breathing room of its own. */
