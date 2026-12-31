@@ -38,6 +38,8 @@ public final class Updater {
 
   private static final String RELEASE_API =
       "https://api.github.com/repos/axkirillov/hamster-basket/releases/latest";
+  private static final String RELEASE_LATEST_PAGE =
+      "https://github.com/axkirillov/hamster-basket/releases/latest";
   private static final String RELEASE_PAGE =
       "https://github.com/axkirillov/hamster-basket/releases";
 
@@ -82,6 +84,27 @@ public final class Updater {
                 } catch (IOException offline) {
                   failure = offline.getMessage();
                 }
+                if (release == null) {
+                  // api.github.com can be blocked, rate-limited or DNS-broken on mobile
+                  // networks while github.com itself works. The release page redirects to
+                  // /releases/tag/<version>, which is enough to find the APK.
+                  try {
+                    Http.Response page =
+                        Http.get(
+                            RELEASE_LATEST_PAGE,
+                            Http.headers(
+                                "User-Agent", "HamsterBasket/" + installed,
+                                "Accept", "text/html"),
+                            CHECK_TIMEOUT_MS);
+                    Update.Release fallback = Update.fromReleasePageUrl(page.finalUrl);
+                    if (fallback != null) {
+                      release = fallback;
+                      failure = null;
+                    }
+                  } catch (IOException alsoOffline) {
+                    if (failure == null) failure = alsoOffline.getMessage();
+                  }
+                }
                 final Update.Release found = release;
                 final String problem = failure;
                 activity.runOnUiThread(
@@ -110,7 +133,7 @@ public final class Updater {
             activity,
             failure == null
                 ? "No release information found."
-                : "Update check failed.");
+                : "Update check failed: " + failure);
       }
       return;
     }

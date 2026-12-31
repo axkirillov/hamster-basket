@@ -18,11 +18,14 @@ public final class Http {
     public final int status;
     public final String contentType;
     public final byte[] body;
+    /** The URL the request ended at, after any redirects. */
+    public final String finalUrl;
 
-    Response(int status, String contentType, byte[] body) {
+    Response(int status, String contentType, byte[] body, String finalUrl) {
       this.status = status;
       this.contentType = contentType;
       this.body = body;
+      this.finalUrl = finalUrl;
     }
 
     /** The body as text. SRU, JSON and the GitHub API are all UTF-8. */
@@ -54,9 +57,10 @@ public final class Http {
 
     int status = connection.getResponseCode();
     String contentType = connection.getContentType();
+    String finalUrl = connection.getURL().toString();
     InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
     try {
-      return new Response(status, contentType == null ? "" : contentType, readAll(stream));
+      return new Response(status, contentType == null ? "" : contentType, readAll(stream), finalUrl);
     } finally {
       if (stream != null) {
         try {

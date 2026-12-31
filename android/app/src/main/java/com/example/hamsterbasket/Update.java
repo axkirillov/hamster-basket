@@ -75,6 +75,35 @@ public final class Update {
     return new Release(version, apkUrl, apkSize, string(release.get("html_url")));
   }
 
+  /**
+   * A release derived from the final URL of {@code https://github.com/.../releases/latest}, which
+   * redirects to {@code .../releases/tag/v1.2.3}. Used when the GitHub API is unreachable or
+   * rate-limited; the APK lives at the conventional asset URL for the tag.
+   */
+  public static Release fromReleasePageUrl(String finalUrl) {
+    if (finalUrl == null) return null;
+    int marker = finalUrl.indexOf("/releases/tag/");
+    if (marker < 0) return null;
+    String tag = finalUrl.substring(marker + "/releases/tag/".length());
+    int end = tag.length();
+    for (int i = 0; i < tag.length(); i += 1) {
+      char c = tag.charAt(i);
+      if (c == '?' || c == '#' || c == '/') {
+        end = i;
+        break;
+      }
+    }
+    tag = tag.substring(0, end);
+    String version = normalize(tag);
+    if (version == null || version.isEmpty()) return null;
+    String apkUrl =
+        "https://github.com/axkirillov/hamster-basket/releases/download/v"
+            + version
+            + "/"
+            + APK_ASSET;
+    return new Release(version, apkUrl, 0, "https://github.com/axkirillov/hamster-basket/releases/tag/v" + version);
+  }
+
   /** {@code v0.1.1} to {@code 0.1.1}; anything that is not dotted digits is rejected. */
   static String normalize(String tag) {
     if (tag == null) return null;
