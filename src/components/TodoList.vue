@@ -267,7 +267,9 @@
 		</div>
 		<div class="flex gap-2 my-4">
 			<input
+				ref="taskInput"
 				v-model="task"
+				@focus="keepTaskInputVisible"
 				class="
 					rounded 
 					w-full 
@@ -289,7 +291,7 @@
 
 <script lang="ts">
 /* eslint-disable @typescript-eslint/camelcase */
-import { defineComponent, ref, onMounted, computed } from 'vue'
+import { defineComponent, ref, onMounted, onBeforeUnmount, nextTick, computed } from 'vue'
 import Todo from '@/components/Todo.vue'
 import { supabase } from '@/lib/supabase'
 import { allTodos, allLists, addTodo, addList, currentList, deleteList } from '@/vuetils/useTodo'
@@ -325,6 +327,26 @@ export default defineComponent({
 	async setup() {
 		const task = ref('')
 		const listName = ref('')
+		const taskInput = ref<HTMLInputElement | null>(null)
+
+		function scrollTaskInputIntoView() {
+			const input = taskInput.value
+			if (!input) return
+			// Keep the input and the most recent entries visible above the on-screen keyboard.
+			input.scrollIntoView({ block: 'end', inline: 'nearest' })
+		}
+
+		function keepTaskInputVisible() {
+			nextTick(() => {
+				scrollTaskInputIntoView()
+				// The WebView resizes after the keyboard animation; scroll again once it settled.
+				window.setTimeout(scrollTaskInputIntoView, 150)
+			})
+		}
+
+		function onViewportResize() {
+			if (document.activeElement === taskInput.value) scrollTaskInputIntoView()
+		}
 
 		onMounted(async () => {
 			// Flush any queued offline changes, then refresh from the server.
@@ -391,6 +413,7 @@ export default defineComponent({
 
 				// Reset input field.
 				task.value = ''
+				keepTaskInputVisible()
 			} catch (err) {
 				console.error('Unknown error when adding todo', err)
 			}
@@ -564,8 +587,20 @@ export default defineComponent({
 			void syncNow()
 		}
 
+		onMounted(() => {
+			window.addEventListener('resize', onViewportResize)
+			window.visualViewport?.addEventListener('resize', onViewportResize)
+		})
+
+		onBeforeUnmount(() => {
+			window.removeEventListener('resize', onViewportResize)
+			window.visualViewport?.removeEventListener('resize', onViewportResize)
+		})
+
 		return {
 			task,
+			taskInput,
+			keepTaskInputVisible,
 			listName,
 			syncStatus,
 			syncStatusClass,
